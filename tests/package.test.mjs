@@ -78,20 +78,59 @@ test('the icon is a small, self-contained SVG that stays inside the package', as
   assert.match(icon, /<\/svg>\s*$/)
 })
 
-test('the readme documents the user-visible rules and known limitations', async () => {
+test('the readme stays a short benefit introduction while project guidance lives in AGENTS.md', async () => {
   const readme = await readFile(path.join(root, 'README.md'), 'utf8')
+  const agents = await readFile(path.join(root, '.agents/AGENTS.md'), 'utf8')
+
   for (const phrase of [
-    '优先级是“请求显式预设 > 工作区记忆 > 全局默认”',
-    '修改全局默认不会回溯已有记忆',
-    '显式创建不改记忆',
-    '任意已记录的空白会话改选都会更新',
-    '不补录启用前已打开的会话',
-    '删除工作区不会清理记忆',
-    '不增加界面、命令、设置项或配置项',
-    '添加插件 → 安装第三方插件',
-    '包名或地址',
+    '每个工作区都会记住自己的 Agent 预设',
+    '新建对话',
+    '空白会话里换个预设',
+    '不同工作区各记各的，互相不影响',
+    '重启 DSH、重新加载插件，或者禁用再启用，记忆都还在',
+    '装好就能用，不新增界面、命令或设置项',
+    '记忆只保存在本机',
+    '自动回退到 DSH 的全局默认',
   ]) {
     assert.ok(readme.includes(phrase), `README should mention: ${phrase}`)
+  }
+
+  assert.ok(readme.trim().split('\n').length <= 16, 'README should stay a short benefit introduction')
+  assert.doesNotMatch(readme, /^## /m, 'README should not expand into rule, limit, or engineering sections')
+
+  for (const phrase of [
+    '## 安装',
+    '添加插件 → 安装第三方插件',
+    '包名或地址',
+    'npm pack',
+    'node --test',
+    '## 工程',
+    'workspace_preset_memory',
+    'sessionController',
+    'session.create',
+    'session.fork',
+    'agentPreset',
+    'selectedDefault',
+    'workspaceId',
+    'ctx.agents.create',
+  ]) {
+    assert.ok(!readme.includes(phrase), `README should stay a feature introduction and not mention: ${phrase}`)
+  }
+
+  for (const phrase of [
+    '## 生效范围',
+    '## 用户可见语义与限制',
+    '## README 写作约定',
+    '添加插件 → 安装第三方插件',
+    '包名或地址',
+    'workspace_preset_memory',
+    'sessionController',
+    '请求显式 `agentPreset` > 工作区记忆 > 全局默认',
+    '不补录插件启用前已打开',
+    '删除工作区不会清理记忆',
+    'npm pack --dry-run',
+  ]) {
+    assert.ok(agents.includes(phrase), `AGENTS.md should keep project guidance: ${phrase}`)
   }
 })
 

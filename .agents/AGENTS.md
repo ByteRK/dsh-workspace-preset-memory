@@ -1,8 +1,8 @@
 # dsh-workspace-preset-memory 项目指南
 
-本文件写给接手这个仓库的 AI 代理：插件怎么工作、改哪里、怎么验证、怎么发布。面向用户的介绍在 [README.md](../README.md)，那里只保留功能、安装与用户可见的限制；不要把手动存储格式、测试或发布流程写回 README。
+本文件写给接手这个仓库的 AI 代理：插件怎么工作、改哪里、怎么安装、怎么验证、怎么发布。面向用户的 [README.md](../README.md) **只写装上这个插件以后能带来什么**，文案简洁口语化（参考 [dsh-peak-valley 的 README](https://github.com/dmscode/dsh-peak-valley) 的直白口吻，但更短）：一两句话说清收益，再用几条短好处补充，不展开完整规则、限制或实现。安装、API/服务名、工作区识别机制、存储格式、工程、测试、发布以及完整的用户可见规则都写在本文件，不要写回 README。
 
-代码、测试与 `package.json` 是事实来源；本文件与它们不一致时应更新本文件。
+代码、测试与 `package.json` 是事实来源；本文件或 README 与它们不一致时应更新文档。
 
 ## 项目是什么
 
@@ -21,7 +21,9 @@
 | `cordis.patch.yml` | 向 profile 插入 Host 行：`id: workspace-preset-memory`、`name: 'dsh-workspace-preset-memory'` |
 | `locale/zh.json`、`locale/en.json` | 插件管理器显示的中文/英文 `meta.title` 与 `meta.description`；不设 `meta.detail`，详情页回退到 README |
 | `icon.svg` | 36×36 原创文件夹+书签图标，透明背景，无脚本/文字/外链 |
-| `README.md`、`LICENSE` | 用户文档与 MIT 协议 |
+| `README.md` | 仅介绍装上后的收益，简洁口语化；不写完整规则、限制、安装、工程或实现 |
+| `LICENSE` | MIT 协议 |
+| `.agents/AGENTS.md` | 本文件：AI 代理了解项目、修改、安装、验证与发布的依据 |
 | `tests/plugin.test.mjs` | 行为、并发、卸载、持久化、错误降级测试（Node 内置 test runner，无第三方依赖） |
 | `tests/package.test.mjs` | manifest、exports、files、locale、图标、README、工作流静态检查 |
 | `tests/support.mjs` | 自造的最小 DSH 测试替身（Cordis effect、事件、workspace、preset、storage fixture） |
@@ -41,6 +43,26 @@
 - **失效自愈**：注入前 `await ctx.agentPresets.resolve(id)`，只有 `broken === undefined` 才可用；抛错或 `broken !== undefined` 都回退默认；成功返回后按普通创建写回实际预设。
 - **存储失败**：打开、加载、写入失败只 `logger.warn`，不抛给调用方；内存值继续生效。存储失败时 `unit` 可能为 `undefined`。
 
+## 生效范围（用户可见，也是实现契约）
+
+- **覆盖**：Web GUI 的普通新建会话（侧栏新建、工作区行新建、快捷键等，最终都走 `session.create`）；复用空白会话的普通创建请求；自动化任务等通过 `session.create` 指定工作区的创建流程；其他客户端经 `session.create` 创建、带 `workspaceId` 或可匹配到已注册工作区 `cwd` 的会话。
+- **不影响**：已有会话的恢复（继续使用各自记录的预设）；`session.fork` 与子代理（继承父会话的预设版本）；显式 `agentPreset` 的创建（只影响该次会话、不写记忆）；直接调用 `ctx.agents.create` 的路径，以及任何不经过 `session.create` 的流程。
+- **工作区识别**：具体规则见上一节。README 不必写工作区识别细节；`workspaceId` 优先于 `cwd`、`resolveByPath` 抛错捕获等实现细节写在这里，不写进 README。
+
+## 用户可见语义与限制（事实清单）
+
+完整事实如下；README 只从中提炼典型收益，不用逐条列出。
+
+- 按工作区各记一份最近一次新建对话实际使用的预设；新工作区第一次普通新建使用全局默认，成功后记住**实际生效**的预设（`result.agentPreset`）；之后修改全局默认不会回溯已有记忆。要用新的全局默认，在某个可用空白会话上选择一次即可。
+- 普通新建未携带 `agentPreset` 时才注入记忆；请求显式携带 `agentPreset` 时按请求运行，本次创建与它内部复用空白会话触发的切换都不写记忆。优先级：请求显式 `agentPreset` > 工作区记忆 > 全局默认。
+- 任意一个经本插件记录、仍可改选的空白会话改选预设，都会更新该工作区记忆，不限于最近新建的那个；首轮后 DSH 自身会锁定预设。
+- 不补录插件启用前已打开、且之后没有经过本插件 `session.create` 入口的旧空白会话；旧空白会话之后若在新建流程中被成功复用，就开始被追踪。
+- 删除工作区不会清理记忆；没有清除记忆的动作、命令、界面或配置入口。
+- 存储打开/加载/写入失败只记警告，继续使用内存值；未落盘的更新在 DSH 或插件重载后可能丢失。持久化正常时记忆跨重启、插件重载、禁用再启用保留。
+- 停用或卸载后新建会话不再读取本插件记忆，已保存记录不删除，重新启用继续使用；只支持纯 Host 环境：没有 Client 代码、设置页或 Remote 接口，也不增加界面、命令、设置项或配置项。
+- 不发起模型请求、不向外部上传数据；仅在本机保存「`workspaceId → presetId`」对应关系。
+- 兼容性：目标 `engines.dsh` 为 `^0.3.0-rc.1`，已在 `0.3.0-rc.4` 安装并激活；实现依托 DSH 0.3.x 的 `session.create` 包装与 `agent-preset/selected` 事件，DSH 未来若调整这些机制，需要回归验证并可能更新插件。
+
 ## `index.js` 实现要点
 
 - `inject = ['sessionController', 'agentPresets', 'workspaceRegistry', 'storage']`。`apply` 是 `async`，Cordis 4 会等待它完成。
@@ -55,6 +77,12 @@
 - **多包装互操作**：还原前检查当前描述符的 `value` 是否仍是 `wrappedCreate`，是才恢复原描述符；如果别的插件在本插件之后又包装了 `create`，保留对方的包装。已卸载实例的旧 `wrappedCreate` 引用一律直接 `Reflect.apply(originalCreate, ...)` 透传。
 - **异步取消路径**：在 `resolveByPath`、健康检查、原 `create` 的 `await` 之后都要检查 `closing`；已开始卸载时用原请求透传、不注入、不跟踪、不写记忆。不要把这些检查删掉。
 - `apply` 不导出额外内容；插件没有 `Config`，不要为了动态记忆引入配置 schema。
+
+## README 写作约定
+
+- README 只写装上这个插件以后能带来什么：简洁、口语化，开头一两句说清收益，再用几条短好处补充；口吻参考 [dsh-peak-valley](https://github.com/dmscode/dsh-peak-valley)，但更短，不展开完整规则、限制、兼容性或生效范围。
+- 不写安装/卸载步骤、服务或 API 名称、工作区识别实现、存储格式、工程、测试、发布流程；这些只属于本文件。不要在 README 写 `session.create`、`session.fork`、`agentPreset`、`selectedDefault`、`workspaceId`、`cwd`、`ctx.agents.create`、`workspace_preset_memory` 等实现标识符。
+- [tests/package.test.mjs](../tests/package.test.mjs) 会断言 README 保持简短收益介绍、不含安装与实现信息，且完整规则和安装/工程信息留在本文件；改 README 文案或本文件章节时要同步更新该测试。行为变化时先改 `index.js`/测试，再同步本文件与 README。
 
 ## 测试与验证
 
@@ -72,6 +100,13 @@ npm pack --dry-run   # 核对 files 白名单与实际打包文件
 - 当前限制：没有可用 CUA 授权，未在真实 Web GUI 中完成 §5 的端到端创建/改选、胶囊显示、重启后读取或插件管理器渲染验证；`cordis_inspect` 与 `plugin_manager` 能确认插件行 `fiberPhase: active`、禁用后 `fiberPhase: null`、再启用后 `active`。报告验证结果时区分单测、Cordis 烟测、实际安装状态与未验证项。
 
 ## 安装、重载与发布
+
+### 用户安装与卸载
+
+- GUI 安装：**设置 → 插件 → 添加插件 → 安装第三方插件**，在 **包名或地址** 中填入 npm 包名 `dsh-workspace-preset-memory`、仓库绝对目录（本地开发），或本地 `npm pack` 生成的 `.tgz` 绝对路径；安装后在已安装插件列表确认 **工作区预设记忆** 已启用，无需额外配置。
+- 停用或卸载：在已安装插件列表关闭 **工作区预设记忆** 即停用，卸载使用该列表的卸载操作。之后的新建会话不再读取本插件记忆，已经保存的记录不会被删除，重新启用后会继续使用；插件只支持纯 Host 环境，不包含 Client 代码、设置页或 Remote 接口。
+
+### 本地验证与发布
 
 - 本地验证安装：`plugin_manager` `action: install_bundle`、`target` 为仓库绝对目录；不要手改 profile 的 `package.json` 或 `cordis.patch.yml`。在已安装插件列表中，该插件行的 `entryId` 为 `include:workspace-preset-memory`（`patchId: workspace-preset-memory`）。改文件后用 `set_plugin enabled: true` 重组使其重新加载；`install_bundle` 对已安装 spec 返回 `already-installed`，不重载。
 - 当前 DSH Desktop profile 的 `dsh-workspace-preset-memory` 是 junction 链接，直接指向本仓库；不要误删该 junction 或把仓库移动走。
