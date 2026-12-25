@@ -1,6 +1,6 @@
 {
   "name": "dsh-workspace-preset-memory",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Remembers the last agent preset used for a new conversation in each workspace and applies it when session.create omits agentPreset.",
   "type": "module",
   "license": "MIT",

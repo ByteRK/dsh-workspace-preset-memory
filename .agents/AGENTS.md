@@ -6,7 +6,7 @@
 
 ## 项目是什么
 
-- DeepSeek Harness（DSH）的纯 Host bundle，npm 包名 `dsh-workspace-preset-memory`，公开（MIT），当前版本 `1.0.0`；GitHub 仓库 `ByteRK/dsh-workspace-preset-memory`。
+- DeepSeek Harness（DSH）的纯 Host bundle，npm 包名 `dsh-workspace-preset-memory`，公开（MIT），当前版本 `1.0.1`；GitHub 仓库 `ByteRK/dsh-workspace-preset-memory`。
 - 每个工作区记住最近一次新建对话实际使用的 Agent 预设；普通 `session.create` 未携带 `agentPreset` 时注入该工作区的记忆，没有记忆则使用全局默认并在成功后记忆默认值。
 - 没有 Client 插件、界面、配置项、命令、Remote 接口或清除入口。
 - 纯 ESM JavaScript，无运行时依赖、无构建步骤；唯一导入的 Node 内置模块是 `node:async_hooks`。
