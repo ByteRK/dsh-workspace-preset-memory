@@ -1,0 +1,3 @@
+- insert:
+    - id: workspace-preset-memory
+      name: 'dsh-workspace-preset-memory'

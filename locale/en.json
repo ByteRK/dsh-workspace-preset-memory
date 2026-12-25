@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Workspace preset memory",
+    "description": "Remembers the agent preset last used for a new conversation in each workspace and applies it when a new conversation is created without an explicit preset. Selecting a preset for a blank conversation updates that workspace, while explicit preset requests leave the memory unchanged. Changing the global default does not rewrite existing memories, and deleting a workspace does not remove its record. It adds no interface, commands, or settings."
+  }
+}

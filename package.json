@@ -1,0 +1,51 @@
+{
+  "name": "dsh-workspace-preset-memory",
+  "version": "1.0.0",
+  "description": "Remembers the last agent preset used for a new conversation in each workspace and applies it when session.create omits agentPreset.",
+  "type": "module",
+  "license": "MIT",
+  "author": "ByteRK",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ByteRK/dsh-workspace-preset-memory.git"
+  },
+  "homepage": "https://github.com/ByteRK/dsh-workspace-preset-memory#readme",
+  "bugs": {
+    "url": "https://github.com/ByteRK/dsh-workspace-preset-memory/issues"
+  },
+  "engines": {
+    "node": "^22.19.0 || >=24.0.0",
+    "dsh": "^0.3.0-rc.1"
+  },
+  "scripts": {
+    "check": "node --check index.js",
+    "test": "node --test",
+    "prepublishOnly": "npm test"
+  },
+  "keywords": [
+    "deepseek-harness",
+    "dsh",
+    "dsh-plugin",
+    "cordis",
+    "workspace",
+    "agent-preset"
+  ],
+  "exports": {
+    ".": "./index.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "index.js",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "icon.svg",
+    "README.md",
+    "LICENSE"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  }
+}
