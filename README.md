@@ -52,7 +52,7 @@
 
 ## 安装与卸载
 
-本包的 npm 包名是 `dsh-workspace-preset-memory`，以公开包发布到 npm。发布后可在 DSH 0.3.0-rc.x 中安装：
+本包的 npm 包名是 `dsh-workspace-preset-memory`，使用 MIT 协议。发布到 npm 后，可在 DSH 0.3.0-rc.x 中安装：
 
 1. 打开 **设置 → 插件**，点击 **添加插件 → 安装第三方插件**。
 2. 在 **包名或地址** 中填入下面任意一项，然后点击 **安装**：
