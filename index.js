@@ -4,6 +4,11 @@
  * session.create so requests without an explicit agentPreset inherit that
  * workspace's memory, and listens for later preset selections on the blank
  * sessions it created.
+ *
+ * DSH 0.4 attaches a new Session to a Workspace only through `workspaceId`
+ * (a directory no longer decides membership). Membership is therefore read
+ * from the workspace registry with `resolveBySession`, both before a reused
+ * blank Session is created and after every successful create.
  */
 import { AsyncLocalStorage } from 'node:async_hooks'
 
@@ -23,6 +28,60 @@ function isNonEmptyString(value) {
 
 function errorMessage(error) {
   return error instanceof Error ? error.message : String(error)
+}
+
+/**
+ * Narrow an arbitrary registry result to a workspace with a usable identity.
+ * @param value - Candidate workspace returned by the registry.
+ * @returns The workspace when it has a non-empty id, otherwise undefined.
+ */
+function toWorkspace(value) {
+  return isRecord(value) && isNonEmptyString(value.id) ? value : undefined
+}
+
+/**
+ * Resolve the workspace a Session creation request belongs to.
+ *
+ * Since DSH 0.4 a directory no longer places a Session in a Workspace, so a
+ * `cwd` by itself is deliberately ignored. A request naming `workspaceId` is
+ * resolved through the registry; a request that only reuses a blank Session
+ * (`sessionId`) keeps that Session's current workspace so its memory applies.
+ * @param ctx - Host plugin context providing workspaceRegistry.
+ * @param request - The original session.create request.
+ * @returns The workspace, or undefined when the request names none.
+ */
+function workspaceForRequest(ctx, request) {
+  if (!isRecord(request)) return undefined
+  try {
+    if (request.workspaceId !== undefined) {
+      return toWorkspace(ctx.workspaceRegistry.get(request.workspaceId))
+    }
+    if (request.sessionId !== undefined) {
+      return workspaceOfSession(ctx, request.sessionId)
+    }
+  } catch {
+    // A missing or unreadable workspace simply leaves the request unmanaged.
+  }
+  return undefined
+}
+
+/**
+ * Resolve the workspace that currently accounts a Session.
+ * @param ctx - Host plugin context providing workspaceRegistry.
+ * @param sessionId - Session identity.
+ * @returns The accounting workspace, or undefined when none owns the Session.
+ */
+function workspaceOfSession(ctx, sessionId) {
+  if (!isNonEmptyString(sessionId)) return undefined
+  try {
+    const registry = ctx.workspaceRegistry
+    if (registry === null || registry === undefined || typeof registry.resolveBySession !== 'function') {
+      return undefined
+    }
+    return toWorkspace(registry.resolveBySession(sessionId))
+  } catch {
+    return undefined
+  }
 }
 
 /**
@@ -93,6 +152,8 @@ async function presetIsUsable(ctx, id) {
 export async function apply(ctx) {
   const memory = new Map()
   const revisions = new Map()
+  // Sessions created or reused through wrappedCreate while they belong to a
+  // workspace, mapped to the preset this plugin last observed for them.
   const tracked = new Map()
   const suppress = new AsyncLocalStorage()
   let unit
@@ -202,7 +263,8 @@ export async function apply(ctx) {
     if (entry === undefined || entry.preset === agentPreset) return
     if (!isNonEmptyString(agentPreset)) return
     entry.preset = agentPreset
-    remember(entry.workspaceId, agentPreset)
+    const workspace = workspaceOfSession(ctx, sessionId)
+    if (workspace !== undefined) remember(workspace.id, agentPreset)
   }
 
   function onDisposed(session) {
@@ -218,26 +280,13 @@ export async function apply(ctx) {
   async function wrappedCreate(request) {
     if (closing) return Reflect.apply(originalCreate, this, [request])
 
-    let workspace
-    try {
-      if (request?.workspaceId !== undefined) {
-        workspace = ctx.workspaceRegistry.get(request.workspaceId)
-      } else if (request?.cwd !== undefined) {
-        workspace = await ctx.workspaceRegistry.resolveByPath(request.cwd)
-      }
-    } catch {
-      workspace = undefined
-    }
-    if (!isRecord(workspace) || !isNonEmptyString(workspace.id)) {
-      workspace = undefined
-    }
-    if (closing) return Reflect.apply(originalCreate, this, [request])
-
+    const workspace = workspaceForRequest(ctx, request)
     const explicit = request?.agentPreset !== undefined
+    // Snapshot every workspace's revision before any await. A preset selection
+    // during create bumps its workspace's revision and wins over this result.
+    const revisionsAtDecision = explicit ? undefined : new Map(revisions)
     let next = request
-    let revisionAtDecision = 0
     if (workspace !== undefined && !explicit) {
-      revisionAtDecision = revisions.get(workspace.id) ?? 0
       const remembered = memory.get(workspace.id)
       if (remembered !== undefined) {
         if (await presetIsUsable(ctx, remembered)) {
@@ -254,12 +303,16 @@ export async function apply(ctx) {
 
     const result = await suppress.run({ explicit }, () => Reflect.apply(originalCreate, this, [next]))
     if (closing) return result
-    if (workspace !== undefined && isRecord(result) && result.agentPreset !== undefined) {
-      tracked.set(result.sessionId, { workspaceId: workspace.id, preset: result.agentPreset })
-      // A preset selection can land while create is awaiting the original
-      // service. In that case the newer memory wins over this stale decision.
-      if (!explicit && (revisions.get(workspace.id) ?? 0) === revisionAtDecision) {
-        remember(workspace.id, result.agentPreset)
+    if (isRecord(result) && isNonEmptyString(result.sessionId) && result.agentPreset !== undefined) {
+      const owner = workspaceOfSession(ctx, result.sessionId)
+      if (owner !== undefined) {
+        tracked.set(result.sessionId, { preset: result.agentPreset })
+        // A preset selection can land while create is awaiting the original
+        // service. In that case the newer memory wins over this stale decision.
+        if (revisionsAtDecision !== undefined
+          && (revisions.get(owner.id) ?? 0) === (revisionsAtDecision.get(owner.id) ?? 0)) {
+          remember(owner.id, result.agentPreset)
+        }
       }
     }
     return result

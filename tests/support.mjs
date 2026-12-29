@@ -137,10 +137,14 @@ export function createTestbed(options = {}) {
   const effects = []
   const workspaceLookups = []
   const cwdLookups = []
-  const workspaces = options.workspaces ?? [
+  const sessionLookups = []
+  const workspaces = (options.workspaces ?? [
     { id: 'ws-a', path: 'C:/work/a' },
     { id: 'ws-b', path: 'C:/work/b' },
-  ]
+  ]).map(workspace => ({
+    ...workspace,
+    sessionIds: new Set(workspace.sessionIds ?? []),
+  }))
   const workspaceById = new Map(workspaces.map(workspace => [workspace.id, workspace]))
   const workspaceByPath = new Map(workspaces.map(workspace => [workspace.path, workspace.id]))
   const storageFixture = options.storageFixture ?? createStorageFixture()
@@ -169,6 +173,10 @@ export function createTestbed(options = {}) {
         emit('agent-preset/selected', sessionId, preset)
       }
       blankPresets.set(sessionId, preset)
+    }
+    if (request?.workspaceId !== undefined) {
+      const workspace = workspaceById.get(request.workspaceId)
+      if (workspace !== undefined) workspace.sessionIds.add(sessionId)
     }
     return { sessionId, agentPreset: preset }
   }
@@ -221,6 +229,16 @@ export function createTestbed(options = {}) {
         const id = workspaceByPath.get(path)
         return id === undefined ? undefined : workspaceById.get(id)
       },
+      resolveBySession(sessionId) {
+        sessionLookups.push(sessionId)
+        if (options.resolveBySession !== undefined) {
+          return options.resolveBySession(sessionId, workspaceById)
+        }
+        for (const workspace of workspaceById.values()) {
+          if (workspace.sessionIds.has(sessionId)) return workspace
+        }
+        return undefined
+      },
     },
     storage,
     logger: {
@@ -267,6 +285,7 @@ export function createTestbed(options = {}) {
     warnings,
     workspaceLookups,
     cwdLookups,
+    sessionLookups,
     emit,
     dispose,
     applyPlugin() {
@@ -277,6 +296,15 @@ export function createTestbed(options = {}) {
     },
     disposeSession(sessionId) {
       emit('session/disposed', { id: sessionId })
+    },
+    moveSession(sessionId, workspaceId) {
+      for (const workspace of workspaceById.values()) workspace.sessionIds.delete(sessionId)
+      const workspace = workspaceById.get(workspaceId)
+      if (workspace === undefined) throw new Error(`unknown workspace: ${workspaceId}`)
+      workspace.sessionIds.add(sessionId)
+    },
+    detachSession(sessionId) {
+      for (const workspace of workspaceById.values()) workspace.sessionIds.delete(sessionId)
     },
     setDefaultPreset(preset) {
       currentDefault = preset

@@ -9,7 +9,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 test('the bundle manifest exposes the Host entry, display resources, files whitelist, and patch', async () => {
   const manifest = JSON.parse(await readFile(path.join(root, 'package.json'), 'utf8'))
   assert.equal(manifest.name, 'dsh-workspace-preset-memory')
-  assert.equal(manifest.version, '1.0.1')
+  assert.equal(manifest.version, '1.1.0')
   assert.equal(manifest.private, undefined)
   assert.equal(manifest.type, 'module')
   assert.equal(manifest.repository.url, 'git+https://github.com/ByteRK/dsh-workspace-preset-memory.git')
@@ -20,7 +20,8 @@ test('the bundle manifest exposes the Host entry, display resources, files white
   assert.equal(manifest.exports['.'], './index.js')
   assert.equal(manifest.exports['./icon'], './icon.svg')
   assert.equal(manifest.exports['./locale/*.json'], './locale/*.json')
-  assert.ok(manifest.engines.dsh.startsWith('^0.3.0-rc.'))
+  assert.equal(manifest.engines.dsh, '^0.4.0-rc.1')
+  assert.equal(manifest.engines.node, '^24.22.3 || >=26.13.1')
   assert.ok(Array.isArray(manifest.files))
   for (const entry of [
     'index.js',

@@ -215,36 +215,94 @@ test('workspaces keep independent memories and selections', async () => {
   }
 })
 
-test('cwd-only creates resolve to the registered workspace; unregistered paths are left alone', async () => {
+test('a selection updates the workspace that currently accounts the session', async () => {
   const fixture = createStorageFixture()
   const tb = createTestbed({ storageFixture: fixture })
   try {
     await tb.applyPlugin()
-    const first = await tb.controller.create({ cwd: 'C:/work/a' })
-    assert.equal(first.agentPreset, 'default')
+    const created = await tb.controller.create({ workspaceId: 'ws-a' })
     await waitUntil(() => fixture.records.get('ws-a') === 'default')
-    assert.deepEqual(tb.cwdLookups, ['C:/work/a'])
 
-    tb.selectPreset(first.sessionId, 'planning')
-    await waitUntil(() => fixture.records.get('ws-a') === 'planning')
-    const second = await tb.controller.create({ cwd: 'C:/work/a' })
-    assert.deepEqual(tb.controller.calls[1], { cwd: 'C:/work/a', agentPreset: 'planning' })
-    assert.equal(second.agentPreset, 'planning')
+    tb.moveSession(created.sessionId, 'ws-b')
+    tb.selectPreset(created.sessionId, 'planning')
+    await waitUntil(() => fixture.records.get('ws-b') === 'planning')
+    assert.equal(fixture.records.get('ws-a'), 'default')
+
+    tb.detachSession(created.sessionId)
+    tb.selectPreset(created.sessionId, 'writing')
+    await tick()
+    assert.equal(fixture.records.get('ws-b'), 'planning')
+    assert.equal(fixture.records.get('ws-a'), 'default')
+  } finally {
+    await tb.dispose()
+  }
+})
+
+test('cwd-only creates are not workspace members and neither read nor write workspace memory', async () => {
+  const fixture = createStorageFixture({ initial: { 'ws-a': 'planning' } })
+  const tb = createTestbed({ storageFixture: fixture })
+  try {
+    await tb.applyPlugin()
+    const request = { cwd: 'C:/work/a' }
+    const first = await tb.controller.create(request)
+    assert.equal(first.agentPreset, 'default')
+    assert.equal(tb.controller.calls[0], request)
+    assert.deepEqual(tb.presetCalls, [])
+    assert.deepEqual(tb.cwdLookups, [])
+    tb.selectPreset(first.sessionId, 'writing')
+    await tick()
+    assert.equal(fixture.records.get('ws-a'), 'planning')
+    assert.equal(fixture.putCount, 0)
 
     const outsideRequest = { cwd: 'C:/work/not-registered' }
     const outside = await tb.controller.create(outsideRequest)
-    assert.equal(tb.controller.calls[2], outsideRequest)
+    assert.equal(tb.controller.calls[1], outsideRequest)
     assert.equal(outside.agentPreset, 'default')
-    tb.selectPreset(outside.sessionId, 'writing')
     await tick()
     assert.equal(fixture.records.get('ws-a'), 'planning')
+    assert.equal(fixture.putCount, 0)
+  } finally {
+    await tb.dispose()
+  }
+})
+
+test('reusing a workspace-owned blank session through cwd still reads and updates that workspace', async () => {
+  const fixture = createStorageFixture({ initial: { 'ws-a': 'planning' } })
+  const tb = createTestbed({
+    storageFixture: fixture,
+    workspaces: [
+      { id: 'ws-a', path: 'C:/work/a', sessionIds: ['blank-1'] },
+      { id: 'ws-b', path: 'C:/work/b' },
+    ],
+  })
+  try {
+    await tb.applyPlugin()
+    const first = await tb.controller.create({ cwd: 'C:/work/a', sessionId: 'blank-1' })
+    assert.deepEqual(tb.controller.calls[0], {
+      cwd: 'C:/work/a',
+      sessionId: 'blank-1',
+      agentPreset: 'planning',
+    })
+    assert.equal(first.agentPreset, 'planning')
+    assert.deepEqual(tb.cwdLookups, [])
+    assert.ok(tb.sessionLookups.includes('blank-1'))
+
+    tb.selectPreset('blank-1', 'writing')
+    await waitUntil(() => fixture.records.get('ws-a') === 'writing')
+    const again = await tb.controller.create({ cwd: 'C:/work/a', sessionId: 'blank-1' })
+    assert.equal(again.agentPreset, 'writing')
+    assert.deepEqual(tb.controller.calls[1], {
+      cwd: 'C:/work/a',
+      sessionId: 'blank-1',
+      agentPreset: 'writing',
+    })
     assert.equal(fixture.records.get('ws-b'), undefined)
   } finally {
     await tb.dispose()
   }
 })
 
-test('unknown workspace ids and unresolvable paths bypass all memory logic', async () => {
+test('unknown workspace ids and membership lookup failures bypass all memory logic', async () => {
   const fixture = createStorageFixture({ initial: { 'ws-a': 'planning' } })
   const unknown = createTestbed({ storageFixture: fixture })
   try {
@@ -262,18 +320,19 @@ test('unknown workspace ids and unresolvable paths bypass all memory logic', asy
 
   const throwing = createTestbed({
     storageFixture: fixture,
-    resolveByPath() {
-      throw new Error('path does not exist')
+    resolveBySession() {
+      throw new Error('membership lookup failed')
     },
   })
   try {
     await throwing.applyPlugin()
-    const request = { cwd: 'C:/work/missing' }
+    const request = { cwd: 'C:/work/a', sessionId: 'unowned-session' }
     const result = await throwing.controller.create(request)
     assert.equal(result.agentPreset, 'default')
     assert.equal(throwing.controller.calls[0], request)
     assert.deepEqual(throwing.presetCalls, [])
     assert.equal(fixture.putCount, 0)
+    assert.equal(fixture.records.get('ws-a'), 'planning')
   } finally {
     await throwing.dispose()
   }
@@ -637,42 +696,6 @@ test('unload restores the method, removes listeners, drains writes, closes stora
 
   await tb.dispose()
   assert.equal(fixture.closedCount, 1)
-})
-
-test('unload while resolving cwd passes the original request through without injection or tracking', async () => {
-  let markStarted
-  let release
-  const started = new Promise(resolve => { markStarted = resolve })
-  const gate = new Promise(resolve => { release = resolve })
-  const fixture = createStorageFixture({ initial: { 'ws-a': 'planning' } })
-  const tb = createTestbed({
-    storageFixture: fixture,
-    async resolveByPath(path) {
-      markStarted()
-      await gate
-      return { id: 'ws-a', path }
-    },
-  })
-  try {
-    await tb.applyPlugin()
-    const pending = tb.controller.create({ cwd: 'C:/work/a' })
-    await started
-    const disposing = tb.dispose()
-    release()
-    await disposing
-
-    const result = await pending
-    assert.equal(result.agentPreset, 'default')
-    assert.equal(tb.controller.calls[0].agentPreset, undefined)
-    assert.deepEqual(tb.presetCalls, [])
-    assert.equal(fixture.closedCount, 1)
-    await tick()
-    assert.equal(fixture.putCount, 0)
-    assert.equal(fixture.records.get('ws-a'), 'planning')
-  } finally {
-    release()
-    await tb.dispose()
-  }
 })
 
 test('unload while checking a remembered preset passes the original request through', async () => {
